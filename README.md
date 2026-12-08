@@ -1,65 +1,65 @@
-# 5CS07 Sécurité des données dans le cloud - TP 1 à 4 (KMS, HSM, BYOK, HYOE)
+# Cloud key sovereignty: KMS, HSM, BYOK, HYOE
 
-Thomas Velard
+Four ways to manage an encryption key in the cloud, from “the provider holds everything” to “the key never leaves my machine”. Runs entirely locally on LocalStack (emulated AWS) and SoftHSM.
 
-Réponses aux questions : [REPONSES.md](REPONSES.md).
+Télécom Paris, course 5CS07 *Data security in the cloud*, labs 1–4. Author: Thomas Velard. Answers to the lab questions (in French): [REPONSES.md](REPONSES.md).
 
-## Vue d'ensemble
+## Overview
 
-Quatre façons de gérer une clé de chiffrement dans le cloud, de « le fournisseur garde tout » à « la clé ne quitte jamais ma machine » :
-
-| TP | Modèle | Qui détient la clé maîtresse |
+| Lab | Model | Who holds the master key |
 |---|---|---|
-| 1 | **KMS** : chiffrement d'enveloppe, rotation, alias | le cloud (AWS KMS) |
-| 2 | **HSM** : clés dans un module matériel via PKCS#11 | le HSM (SoftHSM) |
-| 3 | **BYOK** : clé générée localement puis importée dans KMS | moi, copie confiée au cloud |
-| 4 | **HYOE** : chiffrement côté client S3 | moi seul |
+| 1 | **KMS**: envelope encryption, rotation, aliases | the cloud (AWS KMS) |
+| 2 | **HSM**: keys inside a hardware module, via PKCS#11 | the HSM (SoftHSM) |
+| 3 | **BYOK**: key generated locally, then imported into KMS | me, with a copy entrusted to the cloud |
+| 4 | **HYOE**: S3 client-side encryption | me only |
 
 ```mermaid
 flowchart LR
-    subgraph tp["Conteneur tp (Python, Go, SoftHSM)"]
-        T1["TP1 tp1_kms.py"]
-        T2["TP2 tp2_hsm.sh/.py"]
-        T3["TP3 tp3_byok.py"]
-        T4["TP4 tp4_hyoe (Go)"]
-        HSM[("SoftHSM<br/>token PKCS#11")]
+    subgraph tp["tp container (Python, Go, SoftHSM)"]
+        T1["Lab 1 tp1_kms.py"]
+        T2["Lab 2 tp2_hsm.sh/.py"]
+        T3["Lab 3 tp3_byok.py"]
+        T4["Lab 4 tp4_hyoe (Go)"]
+        HSM[("SoftHSM<br/>PKCS#11 token")]
     end
-    subgraph ls["LocalStack (AWS émulé)"]
-        KMS["KMS<br/>CMK / clés importées"]
+    subgraph ls["LocalStack (emulated AWS)"]
+        KMS["KMS<br/>CMKs / imported keys"]
         S3[("S3<br/>buckets")]
     end
     T1 -->|"GenerateDataKey<br/>CMK → DEK"| KMS
-    T1 -->|"fichier chiffré AES"| S3
+    T1 -->|"AES-encrypted file"| S3
     T2 --> HSM
-    T3 -->|"clé AES locale chiffrée RSA-OAEP<br/>+ ImportKeyMaterial"| KMS
+    T3 -->|"local AES key wrapped with RSA-OAEP<br/>+ ImportKeyMaterial"| KMS
     T3 --> S3
-    T4 -->|"données déjà chiffrées,<br/>clé jamais envoyée"| S3
+    T4 -->|"data already encrypted,<br/>key never sent"| S3
 ```
 
-Chiffrement d'enveloppe (TP1) : KMS fournit une clé de données (DEK) en clair et chiffrée par la CMK ; le fichier est chiffré localement avec la DEK en clair, puis seule la version chiffrée de la DEK est conservée.
+Envelope encryption (lab 1): KMS returns a data key (DEK) both in plaintext and encrypted under the CMK. The file is encrypted locally with the plaintext DEK, and only the encrypted DEK is kept.
 
-## Contenu
+## Repository layout
 
 ```
-docker-compose.yml   LocalStack (S3 + KMS) + conteneur "tp" (Python, SoftHSM, Go)
-Dockerfile           image du conteneur "tp" (SoftHSM 2.6.1 compilé depuis les sources, comme le sujet)
-run_all.sh           lance les TP dans le conteneur
+docker-compose.yml   LocalStack (S3 + KMS) + "tp" container (Python, SoftHSM, Go)
+Dockerfile           "tp" image (SoftHSM 2.6.1 built from source)
+run_all.sh           runs the labs inside the container
+.env.example         LocalStack auth token to fill in (copy to .env)
 src/
-  crypto_aes.py      AES-CBC de l'annexe du TP1
-  tp1_kms.py         TP1 - KMS (clients boto3 partagés avec le TP3)
-  tp2_hsm.sh/.py     TP2 - HSM (softhsm2-util puis PKCS#11)
-  tp3_byok.py        TP3 - BYOK (réutilise le TP1)
-  tp4_hyoe/          TP4 - HYOE (Go)
-output/              fichiers produits par les TP
+  crypto_aes.py      AES-CBC helper (lab 1 appendix)
+  tp1_kms.py         lab 1 - KMS (boto3 clients shared with lab 3)
+  tp2_hsm.sh/.py     lab 2 - HSM (softhsm2-util, then PKCS#11)
+  tp3_byok.py        lab 3 - BYOK (reuses lab 1)
+  tp4_hyoe/          lab 4 - HYOE (Go, Amazon S3 Encryption Client v3)
+output/              files produced by the labs (git-ignored)
 ```
 
-## Lancement
+## Running
 
-Il faut Docker Compose v2 et un jeton LocalStack (<https://app.localstack.cloud/workspace/auth-tokens>) à mettre dans le .env
+Requires Docker Compose v2 and a [LocalStack auth token](https://app.localstack.cloud/workspace/auth-tokens).
 
 ```bash
-./run_all.sh                      # démarre l'environnement puis lance les TP1 à TP4 ; ./run_all.sh 3 pour un seul TP
+cp .env.example .env              # then paste your token
+./run_all.sh                      # starts the stack and runs labs 1 to 4; ./run_all.sh 3 for a single lab
 docker compose down
 ```
 
-Les scripts sont relançables : clés neuves à chaque exécution, token SoftHSM supprimé en fin de TP2.
+Scripts are re-runnable: fresh keys on every run, SoftHSM token deleted at the end of lab 2. AWS credentials are the dummy `test` values, no real AWS resource is used.
