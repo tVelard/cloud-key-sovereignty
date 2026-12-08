@@ -1,0 +1,25 @@
+# Environnement commun aux 4 TP :
+#  - localstack : émulateur AWS (S3 + KMS), utilisé par les TP1, TP3 et TP4
+#  - tp         : image Python + SoftHSM + Go qui exécute le code des TP
+services:
+  localstack:
+    image: localstack/localstack:latest
+    container_name: localstack
+    ports:
+      - "4566:4566"
+    environment:
+      - SERVICES=s3,kms
+      - LOCALSTACK_AUTH_TOKEN=${LOCALSTACK_AUTH_TOKEN}
+
+  tp:
+    build: .
+    container_name: tp-kms
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    volumes:
+      - ./src:/app/src
+      - ./output:/app/output
+    command: tail -f /dev/null
+    depends_on:
+      localstack:
+        condition: service_healthy   # attend que LocalStack soit prêt
+
